@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book gateway</title>
+<script src="https://cdn.ably.com/lib/ably.min-3.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<style>
+  :root{--bg:#f4efe4;--ink:#2b2117;--mut:#76654f;--card:#fffaf0;--line:#dccdb2;--green:#1f4a35;--ok:#2f7a4a;--bad:#b3261e;--warn:#b7791f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,Arial,sans-serif}
+  main{max-width:1100px;margin:auto;padding:20px}
+  h1{margin:0 0 4px;font-size:28px}
+  .sub{color:var(--mut);margin:0 0 18px}
+  .grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px}
+  @media(max-width:800px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+  .card h2{margin:0 0 10px;font-size:18px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  button{font:600 15px inherit;font-family:inherit;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+  button.main{background:var(--green);color:#fff;border-color:var(--green)}
+  input{font:15px inherit;font-family:inherit;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);flex:1;min-width:200px;direction:ltr}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:#fff;border:1px solid var(--line);font-weight:600}
+  .dot{width:12px;height:12px;border-radius:50%;background:#bbb}
+  .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+  #log{list-style:none;margin:0;padding:0;max-height:420px;overflow:auto;font:13px/1.45 Consolas,monospace;direction:ltr;text-align:left}
+  #log li{padding:4px 6px;border-bottom:1px solid var(--line)}
+  #log li.in{color:#1d4f91}#log li.out{color:#7a3e00}#log li.err{color:var(--bad)}
+  #qr svg{width:100%;max-width:260px;height:auto;display:block;margin:auto}
+  .muted{color:var(--mut);font-size:14px}
+  .owner{font-family:Consolas,monospace;direction:ltr;display:inline-block}
+</style>
+</head>
+<body>
+<main>
+  <h1>ספר הסיפורים: gateway</h1>
+  <p class="sub">הדף מחבר בין Ably לבין micro:bit הכפתור (USB). השאירו אותו פתוח כל זמן התצוגה. Chrome או Edge בלבד.</p>
+
+  <div class="row" style="margin-bottom:16px">
+    <span class="pill"><span class="dot" id="ablyDot"></span>Ably: <span id="ablyTxt">לא מחובר</span></span>
+    <span class="pill"><span class="dot" id="mbDot"></span>micro:bit: <span id="mbTxt">לא מחובר</span></span>
+    <span class="pill">מבקר פעיל: <span class="owner" id="ownerTxt">—</span></span>
+  </div>
+
+  <div class="grid">
+    <section>
+      <div class="card" id="keyCard">
+        <h2>מפתח gateway של Ably</h2>
+        <div class="row" id="keyForm">
+          <input id="keyIn" type="password" placeholder="appId.keyId:secret" autocomplete="off">
+          <button class="main" id="keyBtn">התחברות</button>
+        </div>
+        <div class="row" id="keySaved" hidden>
+          <span class="muted">שמור בדפדפן הזה בלבד: <b id="keyName"></b></span>
+          <button id="keyReplace">החלפת מפתח</button>
+          <button id="keyForget">מחיקת מפתח</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>micro:bit</h2>
+        <div class="row">
+          <button class="main" id="mbBtn">חיבור micro:bit</button>
+          <span class="muted">בפעם הבאה הדף יתחבר לבד.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>בדיקה בלי חומרה</h2>
+        <div class="row">
+          <button id="tPress">כאילו נלחץ הכפתור (לטלפון)</button>
+          <button id="tOpen">OPEN לספר</button>
+          <button id="tClose">CLOSE לספר</button>
+          <button id="tFree">שחרור התחנה</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>יומן</h2>
+        <ul id="log"></ul>
+      </div>
+    </section>
+
+    <section>
+      <div class="card">
+        <h2>QR לדף הטלפון</h2>
+        <div class="row" style="margin-bottom:10px">
+          <input id="urlIn" placeholder="https://USERNAME.github.io/REPO/book/">
+        </div>
+        <div id="qr"></div>
+        <p class="muted">לקובץ הדפסה לכריכה השתמשו בדף qr/.</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+{
+const CHANNEL = 'exhibit:book';
+const KEY_STORE = 'bookGatewayKey', URL_STORE = 'bookPhoneUrl';
+const CMD_RE = /^book:([A-Z0-9_]{1,8})$/;
+const $ = id => document.getElementById(id);
+
+let client = null, channel = null;
+let port = null, writer = null, reader = null;
+let owner = null, lastBeat = 0, mbReady = false;
+let lastIn = '', lastInAt = 0;
+
+/* ---------- log & status ---------- */
+function log(text, cls = '') {
+  const li = document.createElement('li');
+  li.className = cls;
+  li.textContent = new Date().toLocaleTimeString('he-IL') + '  ' + text;
+  $('log').prepend(li);
+  while ($('log').children.length > 300) $('log').lastChild.remove();
+}
+function setPill(dot, txt, state, text) { $(dot).className = 'dot ' + state; $(txt).textContent = text; }
+function setOwner(id) { owner = id; $('ownerTxt').textContent = id || '—'; }
+
+/* ---------- Ably ---------- */
+function showKeyUI() {
+  const k = localStorage.getItem(KEY_STORE);
+  $('keyForm').hidden = !!k; $('keySaved').hidden = !k;
+  if (k) $('keyName').textContent = k.split(':')[0];
+}
+async function connectAbly(key) {
+  if (client) { try { client.close(); } catch (e) {} }
+  setPill('ablyDot', 'ablyTxt', 'warn', 'מתחבר…');
+  client = AblyPubSub.createClient({ key, clientId: 'gateway' });
+  client.connection.on(sc => {
+    const map = { connected: ['ok', 'מחובר'], connecting: ['warn', 'מתחבר…'], disconnected: ['warn', 'מתחבר מחדש…'],
+                  suspended: ['bad', 'לא מקוון'], failed: ['bad', 'נכשל (בדקו את המפתח)'], closed: ['bad', 'סגור'] };
+    const m = map[sc.current] || ['warn', sc.current];
+    setPill('ablyDot', 'ablyTxt', m[0], m[1]);
+    if (sc.reason) log('Ably: ' + sc.reason.message, 'err');
+  });
+  channel = client.channels.get(CHANNEL);
+  await channel.subscribe(onAblyMessage);
+  await channel.presence.subscribe(onPresence);
+  await channel.presence.enter({ role: 'gateway' });
+  log('Ably connected, channel ' + CHANNEL);
+}
+function onAblyMessage(msg) {
+  if (msg.name !== 'cmd') return;
+  const cmd = String(msg.data || ''), from = msg.clientId;
+  if (!/^[A-Z0-9_]{1,8}$/.test(cmd)) return;
+  if (cmd === 'OPEN') {
+    if (owner && owner !== from) { log('ignored OPEN from ' + from + ' (station busy)', 'err'); return; }
+    setOwner(from);
+  } else if (from !== owner) {
+    log('ignored ' + cmd + ' from ' + from + ' (not the active visitor)', 'err'); return;
+  }
+  toMicrobit(cmd);
+  if (cmd === 'LEFT') setOwner(null);
+}
+function onPresence(m) {
+  if ((m.action === 'leave' || m.action === 'absent') && m.clientId === owner) {
+    log('active phone left the page');
+    toMicrobit('LEFT');
+    setOwner(null);
+  }
+}
+async function toPhones(cmd) {
+  if (!channel || client.connection.state !== 'connected') { log('not sent to phones: Ably is not connected', 'err'); return; }
+  await channel.publish('mb', cmd);
+}
+
+/* ---------- micro:bit (Web Serial) ---------- */
+async function toMicrobit(cmd) {
+  if (!writer) { log('not sent to micro:bit (not connected): ' + cmd, 'err'); return; }
+  await writer.write(new TextEncoder().encode('book:' + cmd + '\n'));
+  log('→ radio book:' + cmd, 'out');
+}
+async function openPort(p) {
+  if (port) return;
+  try {
+    port = p;
+    await port.open({ baudRate: 115200, bufferSize: 16 });
+    writer = port.writable.getWriter();
+    setPill('mbDot', 'mbTxt', 'warn', 'מחובר, מחכה לתשובה…');
+    readLoop();
+    mbReady = false; lastBeat = 0;
+    await writer.write(new TextEncoder().encode('HELLO\n'));
+  } catch (e) {
+    log('USB: ' + e.message, 'err'); port = null; writer = null;
+    setPill('mbDot', 'mbTxt', 'bad', 'בעיה, נתקו וחברו מחדש');
+  }
+}
+async function readLoop() {
+  const dec = new TextDecoder(); let buf = '';
+  try {
+    reader = port.readable.getReader();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { handleLine(buf.slice(0, i).trim()); buf = buf.slice(i + 1); }
+    }
+  } catch (e) { log('USB read stopped: ' + e.message, 'err'); }
+  closePort();
+}
+async function closePort() {
+  try { reader && reader.releaseLock(); } catch (e) {}
+  try { writer && writer.releaseLock(); } catch (e) {}
+  try { port && await port.close(); } catch (e) {}
+  port = writer = reader = null; mbReady = false;
+  setPill('mbDot', 'mbTxt', 'bad', 'לא מחובר');
+}
+function handleLine(line) {
+  if (!line) return;                               // padding lines
+  if (line === 'gateway:ALIVE') {
+    lastBeat = Date.now();
+    if (!mbReady) { mbReady = true; setPill('mbDot', 'mbTxt', 'ok', 'מחובר, gateway מוכן'); log('gateway micro:bit answered'); }
+    return;
+  }
+  const m = line.match(CMD_RE);
+  if (!m) { log('ignored: ' + line + '  (garbled? close MakeCode tabs and replug)', 'err'); return; }
+  const now = Date.now();
+  if (line === lastIn && now - lastInAt < 600) return;
+  lastIn = line; lastInAt = now;
+  log('radio → ' + line, 'in');
+  toPhones(m[1]);
+}
+setInterval(() => {
+  if (port && mbReady && Date.now() - lastBeat > 6000) {
+    mbReady = false; setPill('mbDot', 'mbTxt', 'warn', 'אין תשובה, נתקו וחברו מחדש');
+    log('USB delay: nothing from the micro:bit for 6 s', 'err');
+  }
+}, 1000);
+
+/* ---------- QR ---------- */
+function drawQR() {
+  const url = $('urlIn').value.trim();
+  try { localStorage.setItem(URL_STORE, url); } catch (e) {}
+  if (!url) { $('qr').innerHTML = ''; return; }
+  const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+  const n = qr.getModuleCount(), q = 4; let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
+  $('qr').innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 2 * q} ${n + 2 * q}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+/* ---------- UI ---------- */
+$('keyBtn').onclick = async () => {
+  const k = $('keyIn').value.trim();
+  if (!/^[^.\s]+\.[^:\s]+:\S+$/.test(k)) { log('this does not look like an Ably key', 'err'); return; }
+  localStorage.setItem(KEY_STORE, k); $('keyIn').value = ''; showKeyUI(); connectAbly(k);
+};
+$('keyReplace').onclick = () => { $('keyForm').hidden = false; $('keySaved').hidden = true; };
+$('keyForget').onclick = () => { localStorage.removeItem(KEY_STORE); if (client) client.close(); client = null; showKeyUI(); setPill('ablyDot', 'ablyTxt', 'bad', 'לא מחובר'); };
+$('mbBtn').onclick = async () => {
+  if (!('serial' in navigator)) { log('Web Serial is not available: use Chrome or Edge on a computer', 'err'); return; }
+  try { const p = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x0d28 }] }); openPort(p); }
+  catch (e) { log('no micro:bit chosen', 'err'); }
+};
+$('tPress').onclick = () => { log('test: PRESS → phones'); toPhones('PRESS'); };
+$('tOpen').onclick = () => toMicrobit('OPEN');
+$('tClose').onclick = () => toMicrobit('CLOSE');
+$('tFree').onclick = () => { toMicrobit('LEFT'); setOwner(null); };
+$('urlIn').oninput = drawQR;
+
+/* ---------- start ---------- */
+showKeyUI();
+try { $('urlIn').value = localStorage.getItem(URL_STORE) || new URL('../book/', location.href).href; } catch (e) {}
+drawQR();
+const savedKey = localStorage.getItem(KEY_STORE);
+if (savedKey) connectAbly(savedKey).catch(e => log('Ably: ' + e.message, 'err'));
+if ('serial' in navigator) {
+  navigator.serial.getPorts().then(ps => { if (ps[0]) openPort(ps[0]); });
+  navigator.serial.addEventListener('connect', e => openPort(e.target));
+  navigator.serial.addEventListener('disconnect', () => { log('micro:bit unplugged', 'err'); closePort(); });
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,135 @@
+// =============================================================
+//  book-servo.ts  —  micro:bit B, hidden inside the book
+//  Servo DMS-MG90 on P2 (IO extender). Wireless: battery / extender supply.
+//  Paste into a NEW, EMPTY MakeCode project, JavaScript mode.
+// =============================================================
+
+// ---- settings you may change --------------------------------
+const GROUP = 77              // radio group (same on both micro:bits)
+const CLOSED_ANGLE = 0        // cover closed
+const OPEN_ANGLE = 100        // cover open
+const PLACE_DELAY_MS = 2000   // after "phone in place": time to pull the hand out
+const LEAVE_DELAY_MS = 4000   // after "take my phone": time to take the phone out
+const OPEN_TIMEOUT_MS = 90000 // cover open but nobody placed a phone -> close
+const STEP_DEG = 2            // servo speed: degrees per step
+const STEP_MS = 12            // servo speed: ms per step
+// --------------------------------------------------------------
+
+// States
+const IDLE = 0        // cover closed, no visitor           (screen: asleep)
+const WAIT_PLACE = 1  // cover open, waiting for the phone  (screen: square)
+const READY = 2       // phone inside, cover closed         (screen: happy)
+const PLAYING = 3     // cover open, scene playing          (screen: diamond)
+
+let state: number = IDLE
+let angle: number = CLOSED_ANGLE
+let closeAt: number = 0          // time to close the cover (0 = nothing planned)
+let afterClose: number = IDLE    // state after that planned close
+let openedAt: number = 0
+let lastMsg = ""
+let lastMsgAt: number = 0
+let shown: number = -1
+
+radio.setGroup(GROUP)
+radio.setTransmitPower(7)
+pins.servoWritePin(AnalogPin.P2, CLOSED_ANGLE)
+basic.showIcon(IconNames.Yes)
+basic.pause(500)
+
+function send(cmd: string) {
+    // every message is sent twice; receivers ignore the copy
+    radio.sendString("book:" + cmd)
+    basic.pause(30)
+    radio.sendString("book:" + cmd)
+}
+
+function moveTo(target: number) {
+    while (angle != target) {
+        if (Math.abs(target - angle) <= STEP_DEG) {
+            angle = target
+        } else if (target > angle) {
+            angle += STEP_DEG
+        } else {
+            angle -= STEP_DEG
+        }
+        pins.servoWritePin(AnalogPin.P2, angle)
+        basic.pause(STEP_MS)
+    }
+    send(angle == CLOSED_ANGLE ? "CLOSED" : "OPENED")
+}
+
+function handle(cmd: string) {
+    if (cmd == "OPEN") {
+        // a visitor scanned the QR
+        if (state == IDLE) {
+            closeAt = 0
+            moveTo(OPEN_ANGLE)
+            openedAt = control.millis()
+            state = WAIT_PLACE
+        }
+    } else if (cmd == "PLACED") {
+        // "my phone is in place" -> close after a short delay
+        if (state == WAIT_PLACE && closeAt == 0) {
+            closeAt = control.millis() + PLACE_DELAY_MS
+            afterClose = READY
+        }
+    } else if (cmd == "PRESS") {
+        // the wall button (heard directly over radio)
+        if (state == READY && closeAt == 0) {
+            moveTo(OPEN_ANGLE)
+            state = PLAYING
+        }
+    } else if (cmd == "CLOSE") {
+        // "next scene" -> close and wait for the button
+        if (state == PLAYING) {
+            moveTo(CLOSED_ANGLE)
+            state = READY
+        }
+    } else if (cmd == "LEFT") {
+        // visitor took the phone / left the page -> close after a delay, reset
+        state = IDLE
+        if (angle != CLOSED_ANGLE) {
+            closeAt = control.millis() + LEAVE_DELAY_MS
+            afterClose = IDLE
+        } else {
+            closeAt = 0
+        }
+    }
+}
+
+radio.onReceivedString(function (msg: string) {
+    if (msg.indexOf("book:") != 0) return                       // other projects
+    const now = control.millis()
+    if (msg == lastMsg && now - lastMsgAt < 600) return           // the copy
+    lastMsg = msg
+    lastMsgAt = now
+    handle(msg.substr(5))
+})
+
+// Manual test / calibration: A = open, B = close (does not change the state)
+input.onButtonPressed(Button.A, function () { moveTo(OPEN_ANGLE) })
+input.onButtonPressed(Button.B, function () { moveTo(CLOSED_ANGLE) })
+
+function showState() {
+    if (state == shown) return
+    shown = state
+    if (state == IDLE) basic.showIcon(IconNames.Asleep)
+    else if (state == WAIT_PLACE) basic.showIcon(IconNames.Square)
+    else if (state == READY) basic.showIcon(IconNames.Happy)
+    else basic.showIcon(IconNames.Diamond)
+}
+
+basic.forever(function () {
+    const now = control.millis()
+    if (closeAt != 0 && now >= closeAt) {
+        closeAt = 0
+        moveTo(CLOSED_ANGLE)
+        state = afterClose
+    }
+    if (state == WAIT_PLACE && closeAt == 0 && now - openedAt > OPEN_TIMEOUT_MS) {
+        moveTo(CLOSED_ANGLE)
+        state = IDLE
+    }
+    showState()
+    basic.pause(50)
+})
