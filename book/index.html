@@ -239,7 +239,7 @@ const $ = id => document.getElementById(id);
 const app = $('app'), stage = $('stage'), vid = $('vid'), phvid = $('phvid');
 
 let state = 'loading', client = null, channel = null, myId = '';
-let played = [], lastScene = -1, nextScene = -1, timers = [], wakeLock = null, videoOk = false;
+let played = [], lastScene = -1, nextScene = -1, timers = [], wakeLock = null, videoErr = false;
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const later = (f, ms) => timers.push(setTimeout(f, ms));
@@ -291,16 +291,27 @@ function pickScene() {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 // Runs inside a tap, so the browser lets the video play with sound later (on the wall button).
+function loadVideo(s) {
+  videoErr = false;
+  vid.src = s.video; vid.muted = false;
+  vid.onerror = () => { videoErr = true; if (state === 'playing') showPlaceholder(s); };
+}
 function prepareNext() {
   nextScene = pickScene();
   const s = SCENES[nextScene];
-  videoOk = false;
   if (!s.video) { vid.removeAttribute('src'); return; }
-  vid.src = s.video; vid.muted = false;
-  vid.onloadeddata = () => { videoOk = true; };
-  vid.onerror = () => { videoOk = false; };
+  loadVideo(s);
   const p = vid.play();
-  if (p && p.then) p.then(() => { vid.pause(); vid.currentTime = 0; videoOk = true; }).catch(() => {});
+  // pause right away, unless the wall button was already pressed in the meantime
+  if (p && p.then) p.then(() => { if (state !== 'playing') { vid.pause(); vid.currentTime = 0; } }).catch(() => {});
+}
+function showPlaceholder(s) {
+  vid.classList.remove('on');
+  $('phTitle').textContent = s.title;
+  phvid.classList.add('on');
+  const bar = $('phBar'); bar.style.transition = 'none'; bar.style.width = '0';
+  requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.transition = `width ${PLACEHOLDER_MS}ms linear`; bar.style.width = '100%'; }));
+  later(() => show('end'), PLACEHOLDER_MS);
 }
 function playScene() {
   clearTimers();
@@ -311,19 +322,14 @@ function playScene() {
   document.body.classList.add('land');
   stage.innerHTML = '';
   app.classList.add('playing');
-  if (s.video && videoOk) {
-    vid.classList.add('on');
-    vid.currentTime = 0;
-    vid.onended = () => show('end');
-    const p = vid.play();
-    if (p && p.catch) p.catch(() => $('tap').classList.add('on'));   // sound blocked: one tap starts it
-  } else {
-    $('phTitle').textContent = s.title;
-    phvid.classList.add('on');
-    const bar = $('phBar'); bar.style.transition = 'none'; bar.style.width = '0';
-    requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.transition = `width ${PLACEHOLDER_MS}ms linear`; bar.style.width = '100%'; }));
-    later(() => show('end'), PLACEHOLDER_MS);
-  }
+  if (!s.video) { showPlaceholder(s); return; }
+  if (!vid.src || !vid.src.endsWith(s.video)) loadVideo(s);
+  if (videoErr) { showPlaceholder(s); return; }
+  vid.classList.add('on');            // the video shows even if it is still loading; it starts as soon as it can
+  try { vid.currentTime = 0; } catch (e) {}
+  vid.onended = () => { if (state === 'playing') show('end'); };
+  const p = vid.play();
+  if (p && p.catch) p.catch(err => { if (!videoErr && err && err.name === 'NotAllowedError') $('tap').classList.add('on'); });   // sound blocked: one tap starts it
 }
 
 /* ================= full screen (Android; iPhone does not allow it for pages) ================= */
