@@ -77,6 +77,8 @@ p{margin:0;font-size:clamp(15px,min(4.6cqw,4.4cqh),21px);line-height:1.45;color:
 /* ---------- scene video ---------- */
 #vid,.phvid{position:absolute;inset:0;width:100%;height:100%;background:#000;z-index:5;display:none}
 #vid{object-fit:contain}
+#app.playing{background:#000}
+.playing .deco{display:none}
 .playing #vid.on,.playing .phvid.on{display:block}
 .phvid{display:none;place-items:center;text-align:center;color:var(--cream);background:radial-gradient(circle at 50% 45%,#3a1d0e,#000 75%)}
 .phvid.on{display:grid}
@@ -306,6 +308,7 @@ function prepareNext() {
   if (p && p.then) p.then(() => { if (state !== 'playing') { vid.pause(); vid.currentTime = 0; } }).catch(() => {});
 }
 function showPlaceholder(s) {
+  fitVideo();
   vid.classList.remove('on');
   $('phTitle').textContent = s.title;
   phvid.classList.add('on');
@@ -325,12 +328,22 @@ function playScene() {
   if (!s.video) { showPlaceholder(s); return; }
   if (!vid.src || !vid.src.endsWith(s.video)) loadVideo(s);
   if (videoErr) { showPlaceholder(s); return; }
+  fitVideo();
   vid.classList.add('on');            // the video shows even if it is still loading; it starts as soon as it can
   try { vid.currentTime = 0; } catch (e) {}
   vid.onended = () => { if (state === 'playing') show('end'); };
   const p = vid.play();
   if (p && p.catch) p.catch(err => { if (!videoErr && err && err.name === 'NotAllowedError') $('tap').classList.add('on'); });   // sound blocked: one tap starts it
 }
+
+/* iPhone keeps the old size of a video after the phone is turned: size it to the screen again */
+function fitVideo() {
+  const w = app.clientWidth, h = app.clientHeight;
+  for (const el of [vid, phvid]) { el.style.width = w + 'px'; el.style.height = h + 'px'; }
+}
+addEventListener('resize', fitVideo);
+addEventListener('orientationchange', () => { fitVideo(); setTimeout(fitVideo, 300); setTimeout(fitVideo, 800); });
+if (window.visualViewport) visualViewport.addEventListener('resize', fitVideo);
 
 /* ================= full screen (Android; iPhone does not allow it for pages) ================= */
 function goFullscreen() {
