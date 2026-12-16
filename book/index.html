@@ -229,6 +229,7 @@ const PLACEHOLDER_MS = 8000;   // length of the placeholder when a video is miss
 const LOADING_MS = 1800;       // "Once Upon a Time" stays at least this long
 const PLACE_TIMEOUT_MS = 90000; // cover open, nobody tapped "the phone is in place": give the book back
 const END_TIMEOUT_MS = 45000;   // end of a scene, no choice made: the visitor probably took the phone
+const OPEN_WAIT_MS = 3000;      // after the wall button: wait for "cover open"; start anyway after this long
 
 /* ================= setup ================= */
 const qs = new URLSearchParams(location.search);
@@ -364,9 +365,15 @@ async function sendCmd(cmd) {
   if (DEMO) { demoLog('→ ' + cmd); return; }
   try { await channel.publish('cmd', cmd); } catch (e) { console.warn(e); }
 }
+// The wall button (PRESS) opens the cover; the scene starts when the cover reports OPENED.
 function onMessage(msg) {
   if (msg.name !== 'mb') return;
-  if (msg.data === 'PRESS' && state === 'waiting') playScene();
+  if (msg.data === 'PRESS' && state === 'waiting') {
+    state = 'opening';                       // the screen stays as it is
+    later(() => { if (state === 'opening') playScene(); }, OPEN_WAIT_MS);
+  } else if (msg.data === 'OPENED' && state === 'opening') {
+    playScene();
+  }
 }
 async function start() {
   clearTimers(); show('loading');
@@ -420,7 +427,7 @@ app.addEventListener('click', e => {
   else if (a === 'take' && state === 'end') { leave('thanks'); }
   else if (a === 'tapplay') { $('tap').classList.remove('on'); vid.play().catch(() => {}); }
 });
-const ACTIVE = ['place', 'waiting', 'playing', 'end'];
+const ACTIVE = ['place', 'waiting', 'opening', 'playing', 'end'];
 document.addEventListener('visibilitychange', () => {
   if (DEMO) return;
   if (document.visibilityState === 'hidden' && ACTIVE.includes(state)) leave('left');
@@ -438,7 +445,7 @@ if (DEMO) {
   bar.addEventListener('click', e => {
     const d = e.target.closest('[data-d]'); if (!d) return;
     const k = d.dataset.d;
-    if (k === 'press') onMessage({ name: 'mb', data: 'PRESS' });
+    if (k === 'press') { onMessage({ name: 'mb', data: 'PRESS' }); setTimeout(() => onMessage({ name: 'mb', data: 'OPENED' }), 800); }
     else if (k === 'start') { clearTimers(); played = []; start(); }
     else { clearTimers(); show(k); }
   });

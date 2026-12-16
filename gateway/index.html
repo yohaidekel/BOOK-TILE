@@ -26,7 +26,7 @@
   .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
   #log{list-style:none;margin:0;padding:0;max-height:420px;overflow:auto;font:13px/1.45 Consolas,monospace;direction:ltr;text-align:left}
   #log li{padding:4px 6px;border-bottom:1px solid var(--line)}
-  #log li.in{color:#1d4f91}#log li.out{color:#7a3e00}#log li.err{color:var(--bad)}
+  #log li.in{color:#1d4f91}#log li.out{color:#7a3e00}#log li.err{color:var(--bad)}#log li.other{color:#9a8c78}
   #qr svg{width:100%;max-width:260px;height:auto;display:block;margin:auto}
   .muted{color:var(--mut);font-size:14px}
   .owner{font-family:Consolas,monospace;direction:ltr;display:inline-block}
@@ -216,7 +216,11 @@ function handleLine(line) {
     return;
   }
   const m = line.match(CMD_RE);
-  if (!m) { log('ignored: ' + line + '  (garbled? close MakeCode tabs and replug)', 'err'); return; }
+  if (!m) {
+    if (/^[a-z0-9-]{1,10}:[A-Z0-9_]{1,8}$/.test(line)) log('other project on this radio group: ' + line, 'other');
+    else log('ignored: ' + line + '  (garbled? close MakeCode tabs and replug)', 'err');
+    return;
+  }
   const now = Date.now();
   if (line === lastIn && now - lastInAt < 600) return;
   lastIn = line; lastInAt = now;

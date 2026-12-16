@@ -7,8 +7,8 @@ book/index.html                  דף הטלפון (ה-QR מוביל לכאן)
 book/config.js                   כאן נכנס מפתח ה-phones המוגבל של Ably
 gateway/index.html               דף המחשב: Ably + USB ל-micro:bit הכפתור
 qr/index.html                    מייצר קובץ SVG של ה-QR להדפסה על הכריכה
-microbit/book-button-gateway.ts  micro:bit א': כפתור + gateway (מחובר למחשב)
-microbit/book-servo.ts           micro:bit ב': בתוך הספר, מפעיל את הסרבו
+microbit/book-tile.ts            micro:bit א': באריח, כפתור על P1 + סרבו על P2 (אלחוטי)
+microbit/book-gateway.ts         micro:bit ב': gateway, מחובר למחשב ב-USB
 ```
 
 מעלים את כל התיקייה לריפו ב-GitHub, בלי לשנות את המבנה, ומפעילים GitHub Pages.
@@ -57,8 +57,8 @@ microbit/book-servo.ts           micro:bit ב': בתוך הספר, מפעיל א
 
 | micro:bit | קובץ | מסך |
 |---|---|---|
-| א': כפתור + gateway | `book-button-gateway.ts` | נקודה בפינה הימנית העליונה מהבהבת כל 2 שניות = חי · ימין למטה = הגיעה פקודה מהמחשב · שמאל למטה = הודעת רדיו עברה למחשב · אמצע = לחיצה |
-| ב': ספר | `book-servo.ts` | 💤 מחכה למבקר · ריבוע = פתוח, מחכה לטלפון · 🙂 טלפון בפנים · יהלום = סצנה מתנגנת |
+| ב': gateway | `book-gateway.ts` | נקודה בפינה הימנית העליונה מהבהבת כל 2 שניות = חי · ימין למטה = הגיעה פקודה מהמחשב · שמאל למטה = הודעת רדיו עברה למחשב · אמצע = לחיצה |
+| א': אריח (כפתור + סרבו) | `book-tile.ts` | 💤 מחכה למבקר · ריבוע = פתוח, מחכה לטלפון · 🙂 טלפון בפנים · יהלום = סצנה מתנגנת |
 
 ב-micro:bit ב' לחצן A פותח ולחצן B סוגר, לכיול הסרבו.
 
