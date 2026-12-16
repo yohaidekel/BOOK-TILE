@@ -229,6 +229,7 @@ const PLACEHOLDER_MS = 8000;   // length of the placeholder when a video is miss
 const LOADING_MS = 1800;       // "Once Upon a Time" stays at least this long
 const PLACE_TIMEOUT_MS = 90000; // cover open, nobody tapped "the phone is in place": give the book back
 const END_TIMEOUT_MS = 45000;   // end of a scene, no choice made: the visitor probably took the phone
+const CLOSE_WAIT_MS = 6000;     // after "in place" / "next": wait for "cover closed"; show the button screen anyway after this long
 const OPEN_WAIT_MS = 3000;      // after the wall button: wait for "cover open"; start anyway after this long
 
 /* ================= setup ================= */
@@ -275,6 +276,7 @@ function show(s) {
   if (s === 'loading') screen(`<div class="gold en">Once Upon a Time</div>${RULE}${SPARK}`);
   else if (s === 'place') screen(`<h1><span class="gold">הניחו את הטלפון בתוך הספר</span></h1>${RULE}${PLACE_ART}
       <div class="btns"><button class="btn" data-a="placed">הטלפון במקום</button></div>`);
+  else if (s === 'closing') screen(`${RULE}${SPARK}`, true);   // the cover is closing: no text yet
   else if (s === 'waiting') screen(`<h1><span class="gold">זה הזמן ללחוץ על הכפתור</span></h1>${RULE}<div class="pulse">${SPARK}</div>`, true);
   else if (s === 'end') screen(`<h1><span class="gold">הסיפור נגמר, אבל הספר עוד מלא</span></h1>${RULE}
       <div class="btns"><button class="btn" data-a="next">לפרק הבא</button><button class="btn ghost" data-a="take">לקחת את הטלפון</button></div>`, true);
@@ -284,6 +286,7 @@ function show(s) {
   else if (s === 'left') screen(`<h1><span class="gold">הספר נסגר</span></h1>${RULE}<p>אפשר להתחיל מחדש.</p><div class="btns"><button class="btn" data-a="retry">להתחיל מחדש</button></div>`);
   if (s === 'place') later(() => { if (state === 'place') leave('left'); }, PLACE_TIMEOUT_MS);
   if (s === 'end') later(() => { if (state === 'end') leave('thanks'); }, END_TIMEOUT_MS);
+  if (s === 'closing') later(() => { if (state === 'closing') show('waiting'); }, CLOSE_WAIT_MS);
   if (window.onShow) window.onShow(s);
 }
 
@@ -362,7 +365,7 @@ function exitFullscreen() {
 
 /* ================= messaging ================= */
 async function sendCmd(cmd) {
-  if (DEMO) { demoLog('→ ' + cmd); return; }
+  if (DEMO) { demoLog('→ ' + cmd); if (cmd === 'PLACED' || cmd === 'CLOSE') setTimeout(() => onMessage({ name: 'mb', data: 'CLOSED' }), 1800); return; }
   try { await channel.publish('cmd', cmd); } catch (e) { console.warn(e); }
 }
 // The wall button (PRESS) opens the cover; the scene starts when the cover reports OPENED.
@@ -373,6 +376,8 @@ function onMessage(msg) {
     later(() => { if (state === 'opening') playScene(); }, OPEN_WAIT_MS);
   } else if (msg.data === 'OPENED' && state === 'opening') {
     playScene();
+  } else if (msg.data === 'CLOSED' && state === 'closing') {
+    show('waiting');                         // "press the button" appears once the cover is shut
   }
 }
 async function start() {
@@ -422,12 +427,12 @@ app.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a;
   if (a === 'retry') { location.href = location.pathname + location.search; }
-  else if (a === 'placed' && state === 'place') { goFullscreen(); prepareNext(); keepAwake(); sendCmd('PLACED'); show('waiting'); }
-  else if (a === 'next' && state === 'end') { prepareNext(); sendCmd('CLOSE'); show('waiting'); }
+  else if (a === 'placed' && state === 'place') { goFullscreen(); prepareNext(); keepAwake(); sendCmd('PLACED'); show('closing'); }
+  else if (a === 'next' && state === 'end') { prepareNext(); sendCmd('CLOSE'); show('closing'); }
   else if (a === 'take' && state === 'end') { leave('thanks'); }
   else if (a === 'tapplay') { $('tap').classList.remove('on'); vid.play().catch(() => {}); }
 });
-const ACTIVE = ['place', 'waiting', 'opening', 'playing', 'end'];
+const ACTIVE = ['place', 'closing', 'waiting', 'opening', 'playing', 'end'];
 document.addEventListener('visibilitychange', () => {
   if (DEMO) return;
   if (document.visibilityState === 'hidden' && ACTIVE.includes(state)) leave('left');
