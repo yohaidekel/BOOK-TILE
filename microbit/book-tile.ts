@@ -1,6 +1,6 @@
 // =============================================================
 //  book-tile.ts  —  micro:bit A, on the wall tile (wireless)
-//  Wall button on P1, servo DMS-MG90 on P2 (same IO extender).
+//  Wall button on P1, servo (TowerPro SG-5010) on P2 (same IO extender).
 //  Paste into a NEW, EMPTY MakeCode project, JavaScript mode.
 // =============================================================
 
@@ -8,9 +8,11 @@
 const GROUP = 77              // radio group (same on both micro:bits)
 let PRESSED: number = 1       // Gravity digital button reads 1 when pressed.
                               // A plain button between P1 and GND reads 0: set PRESSED = 0
-const CLOSED_ANGLE = 0        // cover closed
-const OPEN_ANGLE = 100        // cover open
-const PLACE_DELAY_MS = 2000   // after "phone in place": time to pull the hand out
+let REVERSED: boolean = false// true = the servo turns the other way (swap if the cover moves backwards)
+const CLOSED_ANGLE = 0        // cover closed  (0-180, counted from the closed side)
+const OPEN_ANGLE = 100        // cover open    (bigger = opens wider)
+const PLACE_DELAY_MS = 1000   // after "phone in place": time to pull the hand out
+const NEXT_DELAY_MS = 1000    // after "next scene": time to pull the hand out
 const LEAVE_DELAY_MS = 4000   // after "take my phone": time to take the phone out
 const OPEN_TIMEOUT_MS = 90000 // cover open but nobody placed a phone -> close
 const DEBOUNCE_MS = 400
@@ -42,7 +44,12 @@ if (PRESSED == 0) {
 } else {
     pins.setPull(DigitalPin.P1, PinPullMode.PullNone)
 }
-pins.servoWritePin(AnalogPin.P2, CLOSED_ANGLE)
+// angle in the code -> angle sent to the servo (reversed if needed)
+function servoOut(a: number) {
+    pins.servoWritePin(AnalogPin.P2, REVERSED ? 180 - a : a)
+}
+
+servoOut(CLOSED_ANGLE)
 basic.showIcon(IconNames.Yes)
 basic.pause(500)
 
@@ -64,7 +71,7 @@ function moveTo(target: number) {
         } else {
             angle -= STEP_DEG
         }
-        pins.servoWritePin(AnalogPin.P2, angle)
+        servoOut(angle)
         basic.pause(STEP_MS)
     }
     send(angle == CLOSED_ANGLE ? "CLOSED" : "OPENED")
@@ -97,9 +104,9 @@ function handle(cmd: string) {
         }
     } else if (cmd == "CLOSE") {
         // "next scene" -> close and wait for the button
-        if (state == PLAYING) {
-            moveTo(CLOSED_ANGLE)
-            state = READY
+        if (state == PLAYING && closeAt == 0) {
+            closeAt = control.millis() + NEXT_DELAY_MS
+            afterClose = READY
         }
     } else if (cmd == "LEFT") {
         // visitor took the phone / left the page -> close after a delay, reset
