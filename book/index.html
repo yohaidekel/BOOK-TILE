@@ -374,8 +374,8 @@ function onMessage(msg) {
   if (msg.data === 'PRESS' && state === 'waiting') {
     state = 'opening';                       // the screen stays as it is
     later(() => { if (state === 'opening') playScene(); }, OPEN_WAIT_MS);
-  } else if (msg.data === 'OPENED' && state === 'opening') {
-    playScene();
+  } else if (msg.data === 'OPENED' && (state === 'opening' || state === 'waiting')) {
+    playScene();                             // also if the PRESS message got lost on the way
   } else if (msg.data === 'CLOSED' && state === 'closing') {
     show('waiting');                         // "press the button" appears once the cover is shut
   }
