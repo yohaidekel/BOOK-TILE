@@ -105,6 +105,9 @@ const $ = id => document.getElementById(id);
 let client = null, channel = null;
 let port = null, writer = null, reader = null;
 let owner = null, lastBeat = 0, mbReady = false;
+const LEAVE_GRACE_MS = 30000;  // a phone that drops off Ably gets this long to come back before the book resets
+let leaveTimer = null;
+function cancelLeave() { if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null; log('active phone is back'); } }
 let lastIn = '', lastInAt = 0;
 
 /* ---------- log & status ---------- */
@@ -116,7 +119,7 @@ function log(text, cls = '') {
   while ($('log').children.length > 300) $('log').lastChild.remove();
 }
 function setPill(dot, txt, state, text) { $(dot).className = 'dot ' + state; $(txt).textContent = text; }
-function setOwner(id) { owner = id; $('ownerTxt').textContent = id || '—'; }
+function setOwner(id) { if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = null; } owner = id; $('ownerTxt').textContent = id || '—'; }
 
 /* ---------- Ably ---------- */
 function showKeyUI() {
@@ -151,14 +154,27 @@ function onAblyMessage(msg) {
   } else if (from !== owner) {
     log('ignored ' + cmd + ' from ' + from + ' (not the active visitor)', 'err'); return;
   }
+  if (from === owner) cancelLeave();
   toMicrobit(cmd);
   if (cmd === 'LEFT') setOwner(null);
 }
+// A phone that only lost its connection (weak Wi-Fi, a short sleep) drops out of presence too.
+// Wait a while before resetting the book; a real "take my phone" / closed page sends LEFT itself.
 function onPresence(m) {
-  if ((m.action === 'leave' || m.action === 'absent') && m.clientId === owner) {
-    log('active phone left the page');
-    toMicrobit('LEFT');
-    setOwner(null);
+  if (m.clientId !== owner) return;
+  if (m.action === 'leave' || m.action === 'absent') {
+    if (leaveTimer) return;
+    log('active phone lost its connection, waiting ' + LEAVE_GRACE_MS / 1000 + ' s for it to come back');
+    const who = owner;
+    leaveTimer = setTimeout(() => {
+      leaveTimer = null;
+      if (owner !== who) return;
+      log('active phone did not come back: book reset');
+      toMicrobit('LEFT');
+      setOwner(null);
+    }, LEAVE_GRACE_MS);
+  } else if (m.action === 'enter' || m.action === 'present' || m.action === 'update') {
+    cancelLeave();
   }
 }
 async function toPhones(cmd) {
